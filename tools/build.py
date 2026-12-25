@@ -11,7 +11,7 @@ python tools/build.py ID [ID …]
 «~» на початку пояснення знімає позначку помилки (коли глибший прорахунок її не
 підтвердив). Неточності позначаються, лише якщо в заголовку є рядок inaccuracies.
 """
-import json, os, re, sys
+import json, os, re, subprocess, sys
 
 import chess
 
@@ -238,13 +238,20 @@ def build(gid):
     if errors:
         print("\n".join(errors)); sys.exit(1)
     index = read("index.json", {"format": 1, "analyses": []})
-    info["rev"] = next((x["rev"] for x in index["analyses"] if x["id"] == gid), 0) + 1
+    # Нова редакція відносно опублікованої, скільки б разів розбір не збирали.
+    shown = subprocess.run(["git", "show", "origin/main:index.json"], cwd=ROOT, capture_output=True, text=True)
+    published = json.loads(shown.stdout)["analyses"] if shown.returncode == 0 else []
+    info["rev"] = next((x["rev"] for x in published if x["id"] == gid), 0) + 1
     write(f"analyses/{gid}.json", {**info, "url": g["url"], "lead": head["lead"], "lessons": head["lesson"], "moves": moves})
     index["analyses"] = sorted([x for x in index["analyses"] if x["id"] != gid] + [info],
                                key=lambda x: -x["end"])
     write("index.json", index)
-    print("OK", gid, [f"{i // 2 + 1}{'wb'[i % 2]} {m['san']} {m['tag']}" for i, m in enumerate(moves) if "tag" in m],
-          [m.get("sec") for m in moves])
+    print("OK", gid, "| помилки:", ", ".join(
+        f"{i // 2 + 1}{'wb'[i % 2]} {m['san']} {m['tag']}" for i, m in enumerate(moves) if "tag" in m) or "немає")
+    for i, m in enumerate(moves):
+        for k, part in enumerate(m.get("note", [])):
+            if isinstance(part, dict) and "l" in part:
+                print(f"  {i // 2 + 1}{'wb'[i % 2]} {m['san']}: {str(m['note'][k - 1]).strip()[-28:]} {part['t']}")
 
 
 for gid in sys.argv[1:]:
