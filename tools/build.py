@@ -156,10 +156,10 @@ def build(gid):
             "title": head["title"], "opening": head["opening"]}
     if errors:
         print("\n".join(errors)); sys.exit(1)
-    write(f"analyses/{gid}.json", {**info, "url": g["url"], "lead": head["lead"], "lessons": head["lesson"], "moves": moves})
     index = read("index.json", {"format": 1, "analyses": []})
-    old = next((x for x in index["analyses"] if x["id"] == gid), {})
-    index["analyses"] = sorted([x for x in index["analyses"] if x["id"] != gid] + [{**info, "rev": old.get("rev", 0) + 1}],
+    info["rev"] = next((x["rev"] for x in index["analyses"] if x["id"] == gid), 0) + 1
+    write(f"analyses/{gid}.json", {**info, "url": g["url"], "lead": head["lead"], "lessons": head["lesson"], "moves": moves})
+    index["analyses"] = sorted([x for x in index["analyses"] if x["id"] != gid] + [info],
                                key=lambda x: -x["end"])
     write("index.json", index)
     print("OK", gid, [f"{i // 2 + 1}{'wb'[i % 2]} {m['san']} {m['tag']}" for i, m in enumerate(moves) if "tag" in m],
