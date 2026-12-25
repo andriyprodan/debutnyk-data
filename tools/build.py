@@ -118,6 +118,19 @@ def numbered(board, line):
     return " ".join(out)
 
 
+def sans(board, line):
+    """Записи ходів варіанта: додаток показує їх у смужці для гортання."""
+    b, out = board.copy(stack=False), []
+    first = chess.Move.from_uci(line[0])
+    if b.piece_at(first.from_square).color != b.turn:
+        b.turn, b.ep_square = not b.turn, None
+    for u in line:
+        m = chess.Move.from_uci(u)
+        out.append(b.san(m).replace("#", " мат"))
+        b.push(m)
+    return out
+
+
 def outcome(e, side):
     """Чим закінчується варіант для сторони side."""
     if "mate" in e:
@@ -230,6 +243,13 @@ def build(gid):
             line = threats[i][0]
             row.setdefault("note", []).extend([
                 "\nЗагроза: " if row.get("note") else "Загроза: ", {"t": numbered(c, line), "l": line}])
+    b = chess.Board()
+    for row in moves:
+        before = b.copy(stack=False)
+        b.push_uci(row["uci"])
+        for part in row.get("note", []):
+            if isinstance(part, dict) and "l" in part:
+                part["m"] = sans(before if part.get("b") else b, part["l"])
     extra.save()
     points = 2 if g["result"] == "win" else 0 if g["otherResult"] == "win" else 1
     info = {"id": gid, "end": g["end"], "white": g["white"], "points": points, "speed": g["speed"],
