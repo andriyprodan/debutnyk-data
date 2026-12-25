@@ -2,9 +2,11 @@
 """Завантажує партію з Chess.com і прораховує кожну позицію.
 
 python tools/analyse.py НІК [частина посилання на партію] [--nodes N]
-Без посилання бере останню партію. Результат: work/<id>.json
+Без посилання бере останню партію. --list 10 показує останні партії й чи вже розібрані. Результат: work/<id>.json
 """
-import argparse, io, json, os, re, sys, urllib.request
+import argparse, datetime, io, json, os, re, sys, urllib.request
+
+from zoneinfo import ZoneInfo
 
 import chess, chess.pgn
 
@@ -13,6 +15,7 @@ from engine import Engine
 
 ap = argparse.ArgumentParser()
 ap.add_argument("user"); ap.add_argument("game", nargs="?"); ap.add_argument("--nodes", type=int, default=1500000)
+ap.add_argument("--list", type=int, metavar="N", help="лише показати останні N партій")
 a = ap.parse_args()
 
 
@@ -20,6 +23,23 @@ def get(url):
     req = urllib.request.Request(url, headers={"User-Agent": "debutnyk/1.0 (github.com/andriyprodan/debutnyk)"})
     return json.load(urllib.request.urlopen(req, timeout=60))
 
+
+if a.list:
+    index = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../index.json")
+    done = {x["id"] for x in json.load(open(index, encoding="utf-8"))["analyses"]}
+    rows = []
+    for month in reversed(get(f"https://api.chess.com/pub/player/{a.user.lower()}/games/archives")["archives"]):
+        rows = [g for g in get(month)["games"] if g["rules"] == "chess"] + rows
+        if len(rows) >= a.list:
+            break
+    for g in rows[-a.list:]:
+        gid, w = g["url"].rstrip("/").split("/")[-1], g["white"]["username"].lower() == a.user.lower()
+        me = g["white"] if w else g["black"]
+        moves = sum(1 for _ in chess.pgn.read_game(io.StringIO(g["pgn"])).mainline_moves())
+        when = datetime.datetime.fromtimestamp(g["end_time"], ZoneInfo("Europe/Kyiv")).strftime("%d.%m %H:%M")
+        print(gid, when, g["time_class"], "білі" if w else "чорні", me["result"], f"{(moves + 1) // 2} ходів",
+              "вже розібрано" if gid in done else "НОВА")
+    sys.exit()
 
 found = None
 for month in reversed(get(f"https://api.chess.com/pub/player/{a.user.lower()}/games/archives")["archives"]):
