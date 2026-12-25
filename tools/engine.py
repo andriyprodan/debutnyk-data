@@ -1,20 +1,24 @@
-"""Обгортка над Stockfish (npm i stockfish@16 у теці з STOCKFISH_DIR)."""
+"""Обгортка над Stockfish. Двигун ставить tools/setup.sh у теку .engine."""
 import os
 import subprocess
 
 import chess
 
-DIR = os.environ.get("STOCKFISH_DIR", "/home/claude/sf")
-BIN = os.path.join(DIR, "node_modules/stockfish/src/stockfish-nnue-16-no-simd.js")
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+DIR = os.environ.get("STOCKFISH_DIR", os.path.join(ROOT, ".engine"))
+# Саме no-simd: збірка single у цьому середовищі зависає.
+BIN = os.path.abspath(os.path.join(DIR, "node_modules/stockfish/src/stockfish-nnue-16-no-simd.js"))
 
 
 class Engine:
     def __init__(self):
+        if not os.path.exists(BIN):
+            raise SystemExit("Немає Stockfish: запусти sh tools/setup.sh")
         self.p = subprocess.Popen(["node", BIN], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, bufsize=1, cwd=DIR)
+        self.multipv = 0
         self.send("uci"); self.wait("uciok")
         self.send("setoption name Hash value 128")
-        self.send("setoption name MultiPV value 3")
         self.send("isready"); self.wait("readyok")
 
     def send(self, line):
@@ -30,12 +34,15 @@ class Engine:
             if line.startswith(token):
                 return lines
 
-    def analyse(self, board, nodes):
-        """До трьох найкращих ходів: [{cp|mate (з боку білих), pv:[uci]}]."""
+    def analyse(self, board, nodes, multipv=3, first=None):
+        """Найкращі ходи: [{cp|mate (з боку білих), pv:[uci]}]. first — лише цей перший хід."""
         if board.is_game_over():
             return []
+        if multipv != self.multipv:
+            self.send(f"setoption name MultiPV value {multipv}")
+            self.multipv = multipv
         self.send("position fen " + board.fen())
-        self.send(f"go nodes {nodes}")
+        self.send(f"go nodes {nodes}" + (f" searchmoves {first}" if first else ""))
         best = {}
         for line in self.wait("bestmove"):
             t = line.split()
