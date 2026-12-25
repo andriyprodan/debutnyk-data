@@ -7,6 +7,8 @@ python tools/build.py ID [ID …]
 до ходу; [текст|e4d4] — довільна стрілка («!» на кінці вимикає перевірку);
 [@g2] — поле; [текст|>Nxe4 dxe4] — програти варіант; [текст|^>Bxh3 g3] — варіант
 від позиції до ходу. \\n — новий абзац.
+«~» на початку пояснення знімає позначку помилки (коли глибший прорахунок її не
+підтвердив). Неточності позначаються, лише якщо в заголовку є рядок inaccuracies.
 """
 import json, math, os, re, sys
 
@@ -73,8 +75,10 @@ def ref(body, before, after, where):
                 errors.append(f"{where}: варіант [{body}] ламається на {san}")
                 return out
             line.append(m.uci()); b.push(m)
-        if "мат" in label and not b.is_checkmate():
+        if ("мат" in label or "#" in label) and not b.is_checkmate():
             errors.append(f"{where}: у [{body}] немає мату")
+        if "пат" in label and not b.is_stalemate():
+            errors.append(f"{where}: у [{body}] немає пату")
         return {**out, "l": line}
     for part in spec.split(","):
         force, part = part.endswith("!"), part.rstrip("!")
@@ -135,6 +139,10 @@ def build(gid):
         row = {"san": mv["san"], "uci": m.uci(), **e}
         same = lines[0]["pv"][0] == m.uci()
         tag = None if same else "blunder" if loss >= .3 else "mistake" if loss >= .2 else "inaccuracy" if loss >= .1 else None
+        if tag == "inaccuracy" and "inaccuracies" not in head:
+            tag = None
+        if i in notes and notes[i][1].startswith("~"):
+            tag = None
         if tag:
             row["tag"] = tag
             row["best"] = {"san": lines[0]["san"][0], "line": lines[0]["pv"][:5]}
@@ -145,6 +153,7 @@ def build(gid):
             san, raw = notes[i]
             if san != mv["san"]:
                 errors.append(f"{i // 2 + 1}: у нотатках {san}, у партії {mv['san']}")
+            raw = raw.lstrip("~ ")
             if raw:
                 row["note"] = text(raw, before, b.copy(stack=False), f"{i // 2 + 1}{'wb'[i % 2]}")
         if tag and "note" not in row:
