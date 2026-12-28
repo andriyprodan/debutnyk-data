@@ -13,6 +13,8 @@ import chess
 
 SAN = r'(?:[NBRQK][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[NBRQ])?|O-O-O|O-O|[a-h][1-8](?:=[NBRQ])?)'
 
+BARE = r'(?<![\wа-яіїєґ])(?:[NBRQK][a-h]?[1-8]?x?[a-h][1-8]|[a-h]x[a-h][1-8](?:=[NBRQ])?|O-O-O|O-O)[+#]?(?![\wа-яіїєґ])'
+
 
 def read_request(text):
     moves = [
@@ -57,6 +59,21 @@ def reaches(board, a, b):
         if any(m.from_square == a and m.to_square == b for m in t.pseudo_legal_moves):
             return True
     return False
+
+
+def ambiguous(san, after, before):
+    """Такий самий хід у відповідь і замість зробленого: чию фігуру показати?"""
+    if san.startswith('^'):
+        return None
+    san = re.sub(r'^\d+\s*(\.\.\.|…|\.)\s*', '', san).strip()
+    found = []
+    for board in (after, before):
+        try:
+            found.append(board.parse_san(san).uci()[:4])
+        except ValueError:
+            return None
+    reply, instead = found
+    return f'[{san}] можуть зіграти обидві сторони. Замість зробленого ходу: [^{san}], у відповідь: [{san}|{reply}]'
 
 
 def bracket(body, boards):
@@ -122,6 +139,13 @@ def check(path, request):
         for body in re.findall(r'\[([^\[\]]+)\]', text):
             if not bracket(body, (boards[ply + 1], boards[ply])):
                 bad.append(f'{key}: [{body}] неможливо на дошці')
+            elif '|' not in body and (problem := ambiguous(body, boards[ply + 1], boards[ply])):
+                bad.append(f'{key}: {problem}')
+        # Ходи без дужок застосунок теж робить кнопками.
+        plain = re.sub(r'\[[^\[\]]*\]|\{\w+\}', ' ', text)
+        for san in re.findall(BARE, plain):
+            if problem := ambiguous(san, boards[ply + 1], boards[ply]):
+                bad.append(f'{key}: {problem}')
     for key in must:
         if key not in notes:
             bad.append(f'немає обов’язкового пояснення до {key}')
