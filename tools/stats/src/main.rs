@@ -34,7 +34,7 @@ const ALL_PLIES: usize = 44;
 /// Після скількох партій за ходом починаємо рахувати позицію за ним.
 const OPEN: u32 = 50;
 /// Рідші позиції до результату не потрапляють.
-const KEEP: u32 = 400;
+const KEEP: u32 = 150;
 
 fn rapid(table: &[(f32, f32)], elo: f32) -> f32 {
     let n = table.len();

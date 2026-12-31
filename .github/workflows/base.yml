@@ -7,8 +7,9 @@ on:
         description: Місяць, наприклад 2026-11
         required: true
       gigabytes:
-        description: Скільки гігабайтів файла взяти (порожньо — увесь)
-        required: false
+        description: Скільки гігабайтів файла взяти, не більше (зазвичай за 5 годин встигає 15–18)
+        default: '40'
+        required: true
 permissions:
   contents: write
 concurrency: base
@@ -33,11 +34,11 @@ jobs:
       - name: Партії
         run: |
           [[ "$MONTH" =~ ^20[0-9]{2}-[0-9]{2}$ ]]
-          [[ "$GIGABYTES" =~ ^[0-9.]*$ ]]
+          [[ "$GIGABYTES" =~ ^[0-9.]+$ ]]
           mkdir -p /tmp/out
           set +o pipefail
           time python3 tools/stats/fetch.py \
-            "https://database.lichess.org/standard/lichess_db_standard_rated_$MONTH.pgn.zst" $GIGABYTES \
+            "https://database.lichess.org/standard/lichess_db_standard_rated_$MONTH.pgn.zst" "$GIGABYTES" 300 \
             | zstd -dc --long=31 | tools/stats/target/release/stats /tmp/watch.tsv /tmp/out
           ls -la /tmp/out; free -g
       - name: Зберегти
