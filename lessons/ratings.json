@@ -2,5 +2,10 @@
 "1001": {"elo": 1030, "puzzle": 1654, "line": "h7h6 f3e5 g4d1 c4f7 e8e7 c3d5"},
 "1002": {"elo": 1430, "puzzle": 1878, "line": "g4h5 f3e5 c6e5 d1h5 e5c4 h5b5 c7c6 b5c4"},
 "1003": {"elo": 1230, "puzzle": 1765, "line": "g4h5 f3e5 h5d1 c4f7 e8e7 c3d5"},
-"1004": {"elo": 100, "puzzle": 936, "line": "c6d4 f3f7"}
+"1004": {"elo": 100, "puzzle": 936, "line": "c6d4 f3f7"},
+"1005": {"elo": 1070, "puzzle": 1676, "line": "f3e5 g4d1 f1b5 a8c8"},
+"1006": {"elo": 100, "puzzle": 974, "line": "f3e3 d4c2 e1d1 c2e3"},
+"1007": {"elo": 1170, "puzzle": 1731, "line": "c1g5 d8g5 c3d5 a8d8"},
+"1008": {"elo": 480, "puzzle": 1340, "line": "d3b5 d4b5 f1b5 e8e7"},
+"1009": {"elo": 520, "puzzle": 1365, "line": "f2f4 d4c2 d3c2 c5e3"}
 }
