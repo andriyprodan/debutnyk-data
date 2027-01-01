@@ -80,7 +80,7 @@ class Look:
         for x in infos:
             u = x["pv"][0]
             p = f"грають {share[u][0]:.0%}{points(share[u][1])}" if share.get(u, (0,))[0] >= .01 else "майже не грають"
-            print(f"  {b.san(chess.Move.from_uci(u)):7} {score(x, b.turn):>9}  −{best - chance(x, b.turn):.2f}  {p}"
+            print(f"  {b.san(chess.Move.from_uci(u)):7} {score(x, b.turn):>9}  −{max(0, best - chance(x, b.turn)):.2f}  {p}"
                   f"  | {b.variation_san([chess.Move.from_uci(m) for m in x['pv'][:8]])}")
         print("Люди:")
         for u, p, n, s in rows[:12]:

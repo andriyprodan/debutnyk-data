@@ -32,6 +32,7 @@ class Variants:
         self.engine = None
 
     def save(self):
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
         json.dump(self.cache, open(self.path, "w"))
 
     def ask(self, board, nodes, first=None):
