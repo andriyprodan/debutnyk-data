@@ -187,6 +187,7 @@ def build(gid):
             row["best"] = {"san": lines[0]["san"][0], "line": lines[0]["pv"][:5]}
         if mv.get("clock") is not None and "/" not in g["control"]:
             row["sec"] = max(0, round(clocks[i % 2] + increment - mv["clock"]))
+            row["clock"] = mv["clock"]
             clocks[i % 2] = mv["clock"]
         if i in notes or "best" in row or i >= 8:
             san, raw = notes.get(i, (mv["san"], ""))
