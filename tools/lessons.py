@@ -36,6 +36,12 @@ errors, warnings, doubts = [], [], []
 # Ці комбінації переглянуто вручну, зауваження до них відомі й збірку не зупиняють. Нових номерів сюди не дописувати:
 # нову комбінацію треба виправити. Так само без зупинки перевіряються найстаріші варіанти, ті, що без дати.
 REVIEWED = {23, 26, 27, 31, 36, 40, 51, 54, 63, 65, 83, 85, 103, 105, 114, 120, 1001, 1003, 1007}
+# Згадки про партії самого гравця: уроки читають різні люди, і репозиторій публічний.
+PERSONAL = re.compile(
+    r"проти тебе (?:\w+ )?(?:грал|грає|бил|били|ходил|відповідал|ферзь)|(?:раз|двічі|тричі|разів|відповідь) проти тебе"
+    r"|тв(?:ій|о\w+) (?:\w+ )?(?:парті|суперник|звичн|улюблен)|суперник\w* (?:уже|вже) "
+    r"|\bти (?:\w+ ){0,2}(?:грав|грала|звик|звикла|мав|мала)\b"
+    r"|\bти (?:\w+ ){0,2}(?:зазвичай|завжди|часто) (?:\w+ )?граєш", re.I)
 # Назви фігур у тексті: «кінь f5», «пішака на e4».
 PIECE = re.compile(r"\b(корол|ферз|тур|слон|кон[яеіюь]|кінь|пішак)\w* (?:на |з |із )?([a-h][1-8])\b", re.I)
 KIND = {"кор": 6, "фер": 5, "тур": 4, "сло": 3, "кон": 2, "кін": 2, "піш": 1}
@@ -464,10 +470,20 @@ def opening(path, numbers):
     return done
 
 
+def impersonal(paths):
+    """Уроки не згадують партій і звичок самого гравця."""
+    for path in paths:
+        for n, row in enumerate(open(path, encoding="utf-8"), 1):
+            found = PERSONAL.search(row)
+            if found:
+                errors.append(f"{path}:{n}: «{found[0].strip()}» — згадка про партії гравця, напиши нейтрально")
+
+
 def main():
     paths = {os.path.basename(p)[:-4]: p for p in glob.glob(os.path.join(DIR, "*.txt")) if not p.endswith("order.txt")}
     ids, numbers = order(paths), {}
     number_combos([paths[i] for i in ids])
+    impersonal(paths.values())
     global people
     people = People()
     openings = [o for o in (opening(paths[i], numbers) for i in ids) if o]
