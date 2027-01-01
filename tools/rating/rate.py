@@ -1,14 +1,12 @@
-#!/usr/bin/env python3
-"""Рейтинг комбінації: за якого рівня гравець знаходить її в половині своїх партій.
+"""Рейтинг комбінації: рівень, на якому гравець розв'язує її приблизно в половині випадків.
 
-Шкала — рапід Chess.com. Спершу складність оцінює модель (model.py), потім оцінку
-уточнюють справжні партії: скільки гравців кожного рівня зробили ті самі ходи.
+Шкала — рапід Chess.com. Модель (model.py) оцінює, який рейтинг мала б така задача на Lichess,
+а таблиця нижче зводить його до рівня гравця. Кличуть це tools/lessons.py та
+tool/combo_ratings.py застосунку.
 
-Кличуть його tools/lessons.py та tool/combo_ratings.py застосунку: там є комбінації, а ходи гравців
-беруться з base. Перший хід комбінації — помилка суперника, далі ходи по черзі.
+Частоту ходів у партіях із base/ сюди не додаємо: на 650 задачах, які траплялися і в партіях,
+вона не зменшила похибки. Maia, на яку спирається модель, уже навчена на таких партіях.
 """
-import gzip
-import json
 import os
 import sys
 
@@ -17,77 +15,30 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model
 
-SCALE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scale.json")
-# Середина кожної групи гравців зі статистики: до 600, 600–800, …, від 1800.
-LEVELS = np.array([500, 700, 900, 1100, 1300, 1500, 1700, 1950.])
-# Три мережі Maia навчено на бліці Lichess 1100, 1500 і 1900; це вони ж у рапіді Chess.com.
-MAIA = np.array([830., 1350., 1815.])
-GRID = np.arange(-1500., 4001., 10.)
-LOWEST, HIGHEST = 300, 2500
+# Рапід Lichess → типовий рейтинг тих самих гравців у задачах:
+# scanchess.com/blog/chess-puzzle-rating-vs-elo, 11 376 гравців, листопад 2026.
+RAPID = [700, 900, 1100, 1300, 1500, 1700, 1900, 2100, 2300]
+PUZZLE = [1042, 1216, 1389, 1537, 1690, 1839, 2009, 2190, 2381]
+# Рапід Lichess → рапід Chess.com: chessgoals.com/rating-comparison, липень 2026.
+# Перша точка — продовження тієї самої прямої, нижче 815 таблиця не йде.
+LICHESS = [760, 1290, 1490, 1555, 1615, 1740, 1905, 2065, 2165]
+CHESS_COM = [100, 815, 1085, 1170, 1255, 1420, 1655, 1870, 1995]
+LOWEST = 100
 
 
-def sigmoid(x):
-    return 1 / (1 + np.exp(-np.clip(x, -40, 40)))
+def line(x, xs, ys):
+    """Ламана, яка за крайньою точкою йде далі так само, як перед нею."""
+    i = int(np.clip(np.searchsorted(xs, x), 1, len(xs) - 1))
+    return ys[i - 1] + (x - xs[i - 1]) * (ys[i] - ys[i - 1]) / (xs[i] - xs[i - 1])
 
 
-def read_stats(path):
-    """{ключ: {хід: [скільки гравців кожного рівня його зробили]}}"""
-    out = {}
-    with gzip.open(path, "rt") as f:
-        for line in f:
-            key, _, *edges = line.rstrip("\n").split("\t")
-            out[key] = {e.split(",")[0]: np.array(e.split(",")[3:], float) for e in edges}
-    return out
+def player(puzzle):
+    """Рівень у рапіді Chess.com за рейтингом задачі Lichess."""
+    return line(line(puzzle, PUZZLE, RAPID), LICHESS, CHESS_COM)
 
 
-def shifts(seen, slope):
-    """Наскільки кожен хід легший за всю комбінацію разом, за мережами Maia."""
-    each = []
-    for own, _, _ in seen:
-        p = np.clip(own, .004, .996)
-        each.append(float(np.mean(MAIA - slope * np.log(p / (1 - p)))))
-    chance = np.prod([sigmoid((GRID - d) / slope) for d in each], 0)
-    whole = float(np.interp(.5, chance, GRID))
-    return [whole - d for d in each]
-
-
-def evidence(seen, stats, moves, others, slope):
-    """Логарифм правдоподібності кожної складності з GRID і кількість партій."""
-    total, games = np.zeros(len(GRID)), 0
-    for i, (shift, edges) in enumerate(zip(shifts(seen, slope), stats)):
-        if not edges:
-            continue
-        good = {moves[2 * i + 1][:4], *(x[:4] for x in (others[i] if i < len(others) else []))}
-        every = sum(edges.values())
-        found = sum((v for k, v in edges.items() if k[:4] in good), np.zeros(len(LEVELS)))
-        n = every.sum()
-        if not n:
-            continue
-        games = games or int(n)
-        p = np.clip(sigmoid((LEVELS[None] - (GRID[:, None] - shift)) / slope), 1e-6, 1 - 1e-6)
-        # Партії з однієї позиції схожі між собою, тож тисяча важить не як тисяча незалежних.
-        total += (found * np.log(p) + (every - found) * np.log(1 - p)).sum(1) / (1 + n / 300)
-    return total, games
-
-
-def rate(combos, stats, net=None):
-    """combos: [(fen, ходи, інші добрі)], stats: [[ходи гравців у кожній позиції]]."""
-    scale = json.load(open(SCALE))
+def rate(combos, net=None):
+    """combos: [(fen, ходи uci, [[інші добрі ходи] на кожен хід гравця])], перший хід — помилка суперника."""
     seen = model.human(combos, net)
     guess = model.predict([model.features(fen, moves, s) for (fen, moves, _), s in zip(combos, seen)])
-    out = []
-    for (fen, moves, others), s, st, g in zip(combos, seen, stats, guess):
-        prior = scale["a"] + scale["b"] * g
-        seen_in_games, games = evidence(s, st, moves, others, scale["slope"])
-        p = seen_in_games - (GRID - prior) ** 2 / 2 / scale["spread"] ** 2
-        p = np.exp(p - p.max())
-        p /= p.sum()
-        value = float((GRID * p).sum())
-        out.append({
-            "elo": int(round(min(HIGHEST, max(LOWEST, value)) / 10) * 10),
-            "model": int(round(prior)),
-            "error": int(round(float(((GRID - value) ** 2 * p).sum()) ** .5)),
-            "games": games,
-        })
-    return out
-
+    return [{"elo": int(max(LOWEST, round(player(g) / 10) * 10)), "puzzle": int(round(g))} for g in guess]

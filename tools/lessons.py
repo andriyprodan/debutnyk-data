@@ -319,18 +319,8 @@ def rate(numbers):
              if known.get(str(n), {}).get("line") != " ".join(c[1])}
     if fresh:
         sys.path.insert(0, os.path.join(ROOT, "tools/rating"))
-        sys.path.insert(0, os.path.join(ROOT, "tools"))
         from rate import rate as count
-        from tree import Tree
-        tree, rows = Tree(), []
-        for fen, moves, _, _ in fresh.values():
-            b, row = chess.Board(fen), []
-            for i, u in enumerate(moves):
-                if i % 2:
-                    row.append(tree.counts(b))
-                b.push_uci(u)
-            rows.append(row)
-        for (n, c), r in zip(fresh.items(), count([c[:3] for c in fresh.values()], rows)):
+        for (n, c), r in zip(fresh.items(), count([c[:3] for c in fresh.values()])):
             known[str(n)] = {**r, "line": " ".join(c[1])}
     known = {str(n): known[str(n)] for n in sorted(numbers)}
     for n, c in numbers.items():

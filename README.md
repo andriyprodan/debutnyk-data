@@ -8,7 +8,7 @@
 - `ai/<id>.json` — пояснення, які заплановане завдання Claude пише до розбору з телефона (правила в `ai/README.md`).
 - `lessons/` — уроки, які додаються щодня (правила в `lessons/README.md`). З них складається `lessons.json`: `openings` — нові дебюти, `lines` — ще варіанти до дебютів застосунку.
 - `base/` — статистика дебютів і дебютні задачі з відкритої бази [Lichess](https://database.lichess.org) (CC0), без ніків. Її рахує `tools/stats` у GitHub Actions, запуск лише вручну.
-- `tools/rating/` — рейтинг комбінацій за цією базою. Частку людей, які знайдуть хід, підказують нейромережі [Maia](https://github.com/CSSLab/maia-chess); `tools/setup.sh lessons` їх лише завантажує.
+- `tools/rating/` — рейтинг комбінацій: модель, навчена на задачах із `base/puzzles.tsv.gz`. Які ходи вибирають люди різного рівня, підказують нейромережі [Maia](https://github.com/CSSLab/maia-chess); `tools/setup.sh lessons` їх лише завантажує.
 
 ## Новий розбір
 

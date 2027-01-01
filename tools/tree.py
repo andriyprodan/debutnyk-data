@@ -52,7 +52,3 @@ class Tree:
     def moves(self, board):
         number = self.find(board)
         return self.node(number) if number else {}
-
-    def counts(self, board):
-        """{хід: кількість за рівнями} для rate.py."""
-        return {u: seen for u, (_, _, seen) in self.moves(board).items()}
