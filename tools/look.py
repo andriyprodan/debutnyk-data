@@ -7,6 +7,7 @@
 Рівень — рапід Chess.com, звично 900. «−0.25» — на скільки хід зменшує шанси на перемогу (від 0 до 1).
 """
 import math
+import os
 import sys
 
 import chess
@@ -16,6 +17,10 @@ from tree import Tree
 from variants import Variants
 
 NODES = 600000
+# Менше партій на цьому рівні — і частки ходів беремо з нейромережі.
+ENOUGH = 100
+# Помилки, слабші за це, не показуємо.
+SLIP = .06
 
 
 def chance(info, white):
@@ -30,10 +35,14 @@ def score(info, white):
     return f"{(info['cp'] if white else -info['cp']) / 100:+.1f}"
 
 
+def points(s):
+    return "" if s is None else f", очки {s}%"
+
+
 class Look:
     def __init__(self, level):
         self.tree, self.w, self.v = Tree(), weights(level), Variants("lessons")
-        self.v.engine = None
+        self.v.engine = self.maia = None
 
     def engine(self):
         if self.v.engine is None:
@@ -45,41 +54,51 @@ class Look:
         """[(хід, частка на цьому рівні, партій, очки того, хто ходить)]"""
         found = {u: (float((n * self.w).sum()), s) for u, (_, s, n) in self.tree.moves(b).items()}
         total = sum(n for n, _ in found.values()) or 1
-        return sorted(((u, n / total, int(n), s) for u, (n, s) in found.items()), key=lambda x: -x[1]), total
+        if total >= ENOUGH:
+            return sorted(((u, n / total, int(n), s) for u, (n, s) in found.items()), key=lambda x: -x[1]), total
+        # Партій замало: що зіграли б люди, вгадує нейромережа Maia для 1100 і 1300 у бліці Lichess.
+        if self.maia is None:
+            sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "rating"))
+            from maia import Maia
+            self.maia = Maia((1100, 1300))
+        seen, c = [b.copy(stack=False)], b.copy()
+        while c.move_stack and len(seen) < 3:
+            c.pop()
+            seen.insert(0, c.copy(stack=False))
+        likely = self.maia.moves([seen])[0]
+        return sorted(((u, float(p.mean()), 0, None) for u, p in likely.items()), key=lambda x: -x[1]), 0
 
     def position(self, b):
         rows, total = self.people(b)
         print(f"{chess.Board().variation_san(b.move_stack) or 'початок'}\nFEN: {b.fen()}\n"
-              f"Ходять {'білі' if b.turn else 'чорні'}; партій на цьому рівні {total:.0f}\n")
+              f"Ходять {'білі' if b.turn else 'чорні'}; "
+              f"{f'партій на цьому рівні {total:.0f}' if total else 'партій замало, частки ходів за Maia'}\n")
         infos = list({x["pv"][0]: x for x in reversed(self.engine().analyse(b, NODES * 2, 7))}.values())[::-1]
         best = chance(infos[0], b.turn)
         share = {u: (p, s) for u, p, _, s in rows}
         print("Рушій:")
         for x in infos:
             u = x["pv"][0]
-            p = f"грають {share[u][0]:.0%}, очки {share[u][1]}%" if u in share else "майже не грають"
+            p = f"грають {share[u][0]:.0%}{points(share[u][1])}" if share.get(u, (0,))[0] >= .01 else "майже не грають"
             print(f"  {b.san(chess.Move.from_uci(u)):7} {score(x, b.turn):>9}  −{best - chance(x, b.turn):.2f}  {p}"
                   f"  | {b.variation_san([chess.Move.from_uci(m) for m in x['pv'][:8]])}")
         print("Люди:")
         for u, p, n, s in rows[:12]:
             if p >= .02:
                 x = self.engine().analyse(b, NODES // 2, 1, u)[0]
-                print(f"  {b.san(chess.Move.from_uci(u)):7} {p:4.0%}  очки {s}%  −{max(0, best - chance(x, b.turn)):.2f}")
+                print(f"  {b.san(chess.Move.from_uci(u)):7} {p:4.0%}{points(s)}  −{max(0, best - chance(x, b.turn)):.2f}")
 
     def slips(self, b, played=None):
         """Часті помилки того, хто ходить, і як їх карати."""
         rows, total = self.people(b)
-        if not rows:
-            # Позиція рідкісна: беремо ходи, які найприродніші для людей, — шахи, взяття й розвиток лишаються вибору.
-            return None
         infos = self.engine().analyse(b, NODES, 1)
         best = chance(infos[0], b.turn)
         for u, p, n, s in rows:
-            if u == played or n < 5 or p < .01:
+            if u == played or p < (.01 if total else .03):
                 continue
             x = self.engine().analyse(b, NODES // 2, 1, u)[0]
             lost = best - chance(x, b.turn)
-            if lost < .1:
+            if lost < SLIP:
                 continue
             after = b.copy()
             after.push_uci(u)
@@ -109,8 +128,8 @@ def main():
         for san in moves + [None]:
             if b.turn != side and not b.is_game_over():
                 print(f"{chess.Board().variation_san(b.move_stack) or 'початок'} → {san or 'після варіанта'}")
-                if look.slips(b, b.parse_san(san).uci() if san else None) is None:
-                    print("  у базі позиції немає")
+                if not look.slips(b, b.parse_san(san).uci() if san else None):
+                    print("  (партій замало, частки ходів за Maia)")
             if san:
                 b.push_san(san)
     else:
