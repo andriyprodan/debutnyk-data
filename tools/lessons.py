@@ -33,8 +33,12 @@ VALUE = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
 NODES = 600000
 NOTE_LENGTH, COMBO_LENGTH = 260, 320
 errors, warnings, doubts = [], [], []
-# Варіанти без дати й ці комбінації написано до появи перевірки рушієм: зауваження до них збірку не зупиняють.
-OLD = 126
+# Ці комбінації переглянуто вручну, зауваження до них відомі й збірку не зупиняють. Нових номерів сюди не дописувати:
+# нову комбінацію треба виправити. Так само без зупинки перевіряються найстаріші варіанти, ті, що без дати.
+REVIEWED = {23, 26, 27, 31, 36, 40, 51, 54, 63, 65, 83, 85, 103, 105, 114, 120, 1001, 1003, 1007}
+# Назви фігур у тексті: «кінь f5», «пішака на e4».
+PIECE = re.compile(r"\b(корол|ферз|тур|слон|кон[яеіюь]|кінь|пішак)\w* (?:на |з |із )?([a-h][1-8])\b", re.I)
+KIND = {"кор": 6, "фер": 5, "тур": 4, "сло": 3, "кон": 2, "кін": 2, "піш": 1}
 
 
 def state(name, empty):
@@ -174,6 +178,41 @@ def material(b, side):
     return sum(VALUE[p.piece_type] * (1 if p.color == side else -1) for p in b.piece_map().values())
 
 
+def fork(b, square):
+    """Чи нападає фігура на square одразу на дві цілі: короля, дорожчу або незахищену фігуру."""
+    me, targets = b.piece_at(square), 0
+    for t in b.attacks(square):
+        p = b.piece_at(t)
+        if p and p.color != me.color and p.piece_type != chess.PAWN:
+            targets += (p.piece_type == chess.KING or VALUE[p.piece_type] > VALUE[me.piece_type]
+                        or not b.attackers(p.color, t))
+    return targets > 1
+
+
+def words(text, board, moves):
+    """Звіряє слова пояснення з дошкою: фігури на полях, вилку і здобуток."""
+    b = board.copy(stack=False)
+    boards, forked = [b.copy(stack=False)], False
+    for i, uci in enumerate(moves):
+        b.push_uci(uci)
+        boards.append(b.copy(stack=False))
+        forked |= bool(i % 2) and fork(b, chess.parse_square(uci[2:4]))
+    for m in PIECE.finditer(text):
+        square = chess.parse_square(m[2])
+        if all(x.piece_type_at(square) != KIND[m[1][:3].lower()] for x in boards):
+            yield f"у тексті «{m[0]}», але такої фігури на {m[2]} не буває"
+    low = text.lower()
+    if "вилк" in low and not forked:
+        yield "у тексті є вилка, а на дошці її немає"
+    mine = not board.turn
+    won = [sum(VALUE[p.piece_type] * (1 if p.color == mine else -1) for p in x.piece_map().values()
+               if p.piece_type != chess.PAWN) for x in (boards[0], boards[-1])]
+    for need, what in ((2, "фігур|кон|кін|слон"), (2, "тур"), (4, "ферз")):
+        said = re.search(rf"(зайв|вигра|чист)\w* ({what})\w*", low)
+        if said and won[1] - won[0] < need and not b.is_checkmate():
+            yield f"у тексті «{said[0]}», а здобуток у фігурах лише {won[1] - won[0]:+d}"
+
+
 def combo(board, spec, where, early, numbers):
     """Комбінація проти помилки суперника: «№1001 підхід / помилка кара … | пояснення».
 
@@ -182,7 +221,7 @@ def combo(board, spec, where, early, numbers):
     number = NUMBER.match(spec)
     sans, _, text = spec[number.end():].partition("|")
     where = f"{where}, №{number[1]}"
-    strict = doubts if int(number[1]) <= OLD else errors
+    strict, soft = (doubts, doubts) if int(number[1]) in REVIEWED else (errors, warnings)
     lead, slash, rest = sans.partition("/")
     lead, rest = (lead.split(), rest.split()) if slash else ([], lead.split())
     skip = len(lead)
@@ -211,7 +250,7 @@ def combo(board, spec, where, early, numbers):
         elif i < skip and lost >= .055:
             strict.append(f"{where}: помилка вже {san} (−{lost:.2f}), почни комбінацію з нього")
         elif i > skip and lost > .3:
-            (warnings if int(number[1]) > OLD else doubts).append(
+            soft.append(
                 f"{where}: відповідь {san} дуже слабка (−{lost:.2f}), гравець може чекати іншої")
         if b.turn or not moves:
             label.append(f"{b.fullmove_number}{'.' if b.turn else '…'}")
@@ -228,7 +267,8 @@ def combo(board, spec, where, early, numbers):
         if chance < (PAWN_UP if gain >= 1 else WON):
             strict.append(f"{where}: наприкінці перевага замала, шанси {chance:.2f}")
     if "мат" in re.findall(r"\w+", text.lower()) and not b.is_checkmate() and "#" not in text:
-        (warnings if int(number[1]) > OLD else doubts).append(f"{where}: у тексті є слово «мат», а комбінація ним не закінчується")
+        soft.append(f"{where}: у тексті є слово «мат», а комбінація ним не закінчується")
+    soft += [f"{where}: {x}" for x in words(text, board, moves)]
     if len(text) > COMBO_LENGTH:
         warnings.append(f"{where}: пояснення довше за {COMBO_LENGTH} знаків")
     if not text.strip():
