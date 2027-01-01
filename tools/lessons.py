@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Збирає lessons.json з файлів lessons/*.txt і перевіряє кожен хід, стрілку й комбінацію.
+"""Збирає courses.json з файлів lessons/*.txt і перевіряє кожен хід, стрілку й комбінацію.
 
-    python3 tools/lessons.py ../debutnyk/assets/courses.json
+    python3 tools/lessons.py
 
-Аргумент — уроки, які вже є в застосунку: пояснення до їхніх ходів можна не повторювати.
 Правила й формат: lessons/README.md.
 """
 import glob
+import hashlib
 import json
 import math
 import os
@@ -17,16 +17,22 @@ import chess
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 DIR = os.path.join(ROOT, "lessons")
-OUT = os.path.join(ROOT, "lessons.json")
+OUT = os.path.join(ROOT, "courses.json")
+# Застосунок спершу дивиться сюди, а самі уроки завантажує лише тоді, коли вони змінилися.
+VERSION = os.path.join(ROOT, "courses.version")
+# Позначка дебюту, складеного за партіями гравця: застосунок показує його окремо.
+OWN = "з партій"
 NUMBER = re.compile(r"^№(\d+) +")
-DATE = re.compile(r"^20\d\d-\d\d-\d\d$")
+DATE = re.compile(r"^(20\d\d-\d\d-\d\d|-)$")
 # Шанси на перемогу від 0 до 1. Скільки може втратити твій хід і скільки має втратити помилка суперника.
 # Наприкінці комбінації досить виграного пішака або значної переваги.
 OWN_LOSS, SLIP_LOSS, WON, PAWN_UP = .07, .045, .66, .56
 VALUE = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
 NODES = 600000
 NOTE_LENGTH, COMBO_LENGTH = 260, 320
-errors, warnings = [], []
+errors, warnings, doubts = [], [], []
+# Варіанти без дати й ці комбінації написано до появи перевірки рушієм: зауваження до них збірку не зупиняють.
+OLD = 126
 
 
 def state(name, empty):
@@ -141,6 +147,27 @@ class Judge:
 judge = Judge()
 
 
+class People:
+    """Як часто суперники рівня LEVEL роблять кожен хід: від цього залежить черга уроків."""
+
+    LEVEL, GUESS = 900, .2
+
+    def __init__(self):
+        sys.path.insert(0, os.path.join(ROOT, "tools"))
+        from gaps import weights
+        from tree import Tree
+        self.tree, self.w = Tree(), weights(self.LEVEL)
+
+    def share(self, b, uci):
+        seen = {u: float((n * self.w).sum()) for u, (_, _, n) in self.tree.moves(b).items()}
+        total = sum(seen.values())
+        # У рідкісних позиціях партій замало, тож частку просто вважаємо невеликою.
+        return seen.get(uci, 0) / total if total >= 50 else self.GUESS
+
+
+people = None
+
+
 def material(b, side):
     return sum(VALUE[p.piece_type] * (1 if p.color == side else -1) for p in b.piece_map().values())
 
@@ -151,6 +178,7 @@ def combo(board, spec, where, early, numbers):
     sans, _, text = spec[number.end():].partition("|")
     where = f"{where}, №{number[1]}"
     b, moves, names, label, also = board.copy(stack=False), [], [], [], []
+    strict = doubts if int(number[1]) <= OLD else errors
     for san in sans.split():
         try:
             m = b.parse_san(san)
@@ -160,16 +188,16 @@ def combo(board, spec, where, early, numbers):
         lost = judge.loss(b, m.uci())
         if not moves:
             if lost < SLIP_LOSS:
-                errors.append(f"{where}: {san} не помилка, втрачає лише {lost:.2f}")
+                strict.append(f"{where}: {san} не помилка, втрачає лише {lost:.2f}")
         elif len(moves) % 2:
             row = judge.chances(b)
             if lost > OWN_LOSS:
                 best = max(row, key=row.get)
-                errors.append(f"{where}: {san} слабший за {b.san(chess.Move.from_uci(best))} на {lost:.2f}")
+                strict.append(f"{where}: {san} слабший за {b.san(chess.Move.from_uci(best))} на {lost:.2f}")
             also.append(sorted({u[:4] for u, c in row.items()
                                 if u[:4] != m.uci()[:4] and c >= min(row[m.uci()] - .05, .85)}))
         elif lost > .3:
-            warnings.append(f"{where}: відповідь {san} дуже слабка (−{lost:.2f}), гравець може чекати іншої")
+            (warnings if int(number[1]) > OLD else doubts).append(f"{where}: відповідь {san} дуже слабка (−{lost:.2f}), гравець може чекати іншої")
         if b.turn or not moves:
             label.append(f"{b.fullmove_number}{'.' if b.turn else '…'}")
         names.append(b.san(m).replace("#", " мат"))
@@ -182,9 +210,9 @@ def combo(board, spec, where, early, numbers):
         chance = 1 - max(judge.chances(b).values(), default=.5)
         gain = material(b, not board.turn) - material(board, not board.turn)
         if chance < (PAWN_UP if gain >= 1 else WON):
-            errors.append(f"{where}: наприкінці перевага замала, шанси {chance:.2f}")
+            strict.append(f"{where}: наприкінці перевага замала, шанси {chance:.2f}")
     if "мат" in re.findall(r"\w+", text.lower()) and not b.is_checkmate() and "#" not in text:
-        warnings.append(f"{where}: у тексті є слово «мат», а комбінація ним не закінчується")
+        (warnings if int(number[1]) > OLD else doubts).append(f"{where}: у тексті є слово «мат», а комбінація ним не закінчується")
     if len(text) > COMBO_LENGTH:
         warnings.append(f"{where}: пояснення довше за {COMBO_LENGTH} знаків")
     if not text.strip():
@@ -216,7 +244,7 @@ def number_combos(paths):
                 counter["next"] += 1
             else:
                 number = int(found[1])
-                if not 1001 <= number < counter["next"]:
+                if number >= counter["next"]:
                     errors.append(f"{path}:{i + 1}: №{number} ще не видано, прибери номер")
             if number in seen:
                 errors.append(f"{path}:{i + 1}: №{number} уже має інша комбінація")
@@ -253,21 +281,10 @@ def read(path):
     return head, lines
 
 
-def explained(opening):
-    """Ходи застосунку, до яких уже є пояснення: шлях із ходів uci."""
-    out = set()
-    for line in (opening or {}).get("lines", []):
-        path = ()
-        for m in line["moves"]:
-            path += (m["uci"],)
-            if m.get("note"):
-                out.add(path)
-    return out
-
-
-def build(head, line, known, notes, numbers):
+def build(head, line, notes, traps, numbers):
+    """Пояснення й комбінації належать позиції: їх видно в кожному варіанті, що через неї проходить."""
     where = f"{head['id']}/{line['id']}"
-    b, path, out = chess.Board(), (), []
+    b, path, out, reach = chess.Board(), (), [], 1
     mine = head["side"] == "w"
     for i, (san, text) in enumerate(line["moves"]):
         at = f"{where} {i // 2 + 1}{'.' if b.turn else '…'} {san}"
@@ -280,20 +297,27 @@ def build(head, line, known, notes, numbers):
         entry = {"san": b.san(m), "uci": m.uci()}
         if own:
             entry["legal"] = " ".join(sorted({x.uci()[:4] for x in b.legal_moves}))
+            # Скільки партій із тисячі дійде до цього ходу, якщо грати за уроком.
+            entry["p"] = round(1000 * reach)
             lost = judge.loss(b, m.uci())
             if lost > OWN_LOSS:
-                errors.append(f"{at}: хід втрачає {lost:.2f}")
+                (doubts if line["on"] == "-" else errors).append(f"{at}: хід втрачає {lost:.2f}")
+        else:
+            reach *= people.share(b, m.uci())
         b.push(m)
-        if line["traps"].get(i):
-            if own:
-                errors.append(f"{at}: комбінація стоїть після твого ходу, а не після ходу суперника")
-            else:
-                entry["traps"] = [t for t in (combo(before, x, at, True, numbers) for x in line["traps"][i]) if t]
+        fresh = line["traps"].get(i, [])
+        if own and fresh:
+            errors.append(f"{at}: комбінація стоїть після твого ходу, а не після ходу суперника")
+        elif not own:
+            traps.setdefault(path, []).extend(
+                t for t in (combo(before, x, at, True, numbers) for x in fresh) if t)
+            # Список спільний: комбінації, додані до позиції пізніше, побачать і попередні варіанти.
+            entry["traps"] = traps[path]
         path += (m.uci(),)
-        if text:
-            notes[path] = text
+        if text and notes.setdefault(path, text) != text:
+            errors.append(f"{at}: для цієї позиції вже є інше пояснення")
         text = notes.get(path, "")
-        if own and not text and path not in known:
+        if own and not text:
             errors.append(f"{at}: немає пояснення")
         boards = [before, b.copy(stack=False)] if own else [b.copy(stack=False)]
         entry["note"] = marks(text, boards, at)
@@ -301,14 +325,14 @@ def build(head, line, known, notes, numbers):
     if line["summary"] is None:
         errors.append(f"{where}: немає підсумку, рядка «= …»")
         return None
-    done = {"id": line["id"], "name": line["name"], "on": line["on"], "moves": out, "fen": b.board_fen(),
+    done = {"id": line["id"], "name": line["name"], "moves": out, "fen": b.board_fen(),
             "summary": marks(line["summary"], [b], f"{where} =")}
+    if line["on"] != "-":
+        done["on"] = line["on"]
     final = [t for t in (combo(b, x, f"{where} =", False, numbers)
                          for x in line["traps"].get(len(out), [])) if t]
     if final:
         done["traps"] = final
-    if not final and not any(m.get("traps") for m in out):
-        warnings.append(f"{where}: жодної комбінації")
     return done
 
 
@@ -328,73 +352,81 @@ def rate(numbers):
     keep("ratings.json", known)
 
 
-def main():
-    app = {o["id"]: o for o in json.load(open(sys.argv[1], encoding="utf-8"))["openings"]}
-    paths = sorted(glob.glob(os.path.join(DIR, "*.txt")))
-    number_combos(paths)
-    openings, extra, numbers = [], {}, {}
-    for path in paths:
-        head, lines = read(path)
-        base = app.get(head["id"])
-        if os.path.basename(path) != head["id"] + ".txt":
-            errors.append(f"{path}: файл має називатися {head['id']}.txt")
-        if base:
-            head["side"] = base["side"]
-            taken = {l["id"] for l in base["lines"]}
-        elif len(head["fields"]) == 4:
-            head["side"], taken = head["fields"][1], set()
-        else:
-            errors.append(f"{path}: такого дебюту в застосунку немає, тож потрібно "
-                          "«@ id | Назва | w або b | Перші ходи | Опис»")
+def order(ids):
+    """Порядок дебютів у застосунку — lessons/order.txt; нові дописуються в кінець."""
+    path = os.path.join(DIR, "order.txt")
+    known = [x for x in open(path, encoding="utf-8").read().split() if x in ids]
+    known += sorted(set(ids) - set(known))
+    open(path, "w", encoding="utf-8").write("\n".join(known) + "\n")
+    return known
+
+
+def opening(path, numbers):
+    head, lines = read(path)
+    fields = head["fields"]
+    own = len(fields) == 5 and fields[4] == OWN
+    if os.path.basename(path) != head["id"] + ".txt":
+        errors.append(f"{path}: файл має називатися {head['id']}.txt")
+    if len(fields) != 4 + own or fields[1] not in "wb" or not head["prefixes"]:
+        errors.append(f"{path}: потрібні «@ id | Назва | w або b | Перші ходи | Опис» і рядок «~ …» з початком дебюту")
+        return None
+    name, head["side"], intro, about = fields[:4]
+    notes, traps, ids, ways, built, book = {}, {}, set(), {}, [], {}
+    for line in lines:
+        if line["id"] in ids:
+            errors.append(f"{path}: варіант {line['id']} уже є")
+        ids.add(line["id"])
+        done = build(head, line, notes, traps, numbers)
+        if not done:
             continue
-        played = {tuple(m["uci"] for m in l["moves"]): l["id"] for l in (base or {}).get("lines", [])}
-        known, notes, built = explained(base), {}, []
-        for line in lines:
-            if line["id"] in taken:
-                errors.append(f"{path}: варіант {line['id']} уже є")
-            taken.add(line["id"])
-            done = build(head, line, known, notes, numbers)
-            if not done:
-                continue
-            way = tuple(m["uci"] for m in done["moves"])
-            for other, name in played.items():
-                if other[:len(way)] == way:
-                    errors.append(f"{path}: {line['id']} повністю входить у варіант {name}")
-            played[way] = line["id"]
-            built.append(done)
-        if base:
-            extra[head["id"]] = built
-        elif built:
-            name, side, intro, about = head["fields"]
-            openings.append({"id": head["id"], "name": name, "side": side, "intro": intro, "about": about,
-                             "prefixes": head["prefixes"], "lines": built})
-            if not head["prefixes"]:
-                errors.append(f"{path}: немає рядка «~ …» з початком дебюту")
+        way = tuple(m["uci"] for m in done["moves"])
+        for other, title in ways.items():
+            if other[:len(way)] == way or way[:len(other)] == other:
+                errors.append(f"{path}: варіанти {line['id']} і {title} збігаються")
+        ways[way] = line["id"]
+        for i, uci in enumerate(way):
+            book.setdefault(way[:i], set()).add(uci)
+        built.append(done)
+    for line in built:
+        path = ()
+        for m in line["moves"]:
+            # Хід з іншого варіанта дебюту не вважається помилкою.
+            if "legal" in m and len(book[path]) > 1:
+                m["alt"] = sorted(book[path] - {m["uci"]})
+            if "traps" in m and not m["traps"]:
+                del m["traps"]
+            path += (m["uci"],)
+        if not line.get("traps") and not any(m.get("traps") for m in line["moves"]):
+            warnings.append(f"{head['id']}/{line['id']}: жодної комбінації")
+    done = {"id": head["id"], "name": name, "side": head["side"], "intro": intro, "about": about,
+            "prefixes": head["prefixes"], "lines": built}
+    if own:
+        done["own"] = True
+    return done
+
+
+def main():
+    paths = {os.path.basename(p)[:-4]: p for p in glob.glob(os.path.join(DIR, "*.txt")) if not p.endswith("order.txt")}
+    ids, numbers = order(paths), {}
+    number_combos([paths[i] for i in ids])
+    global people
+    people = People()
+    openings = [o for o in (opening(paths[i], numbers) for i in ids) if o]
     if judge.used:
         keep("checks.json", dict(sorted({**judge.known, **judge.used}.items() if errors else judge.used.items())))
-    for w in warnings:
+    for w in warnings + (doubts if "--all" in sys.argv else []):
         print("увага:", w)
     if errors:
         print("\n".join(errors))
         sys.exit(1)
-    if numbers:
-        rate(numbers)
-    # Ті самі добрі ходи різних варіантів між собою звіряє застосунок, а тут — усередині нового дебюту.
-    for o in openings:
-        book = {}
-        for final in (False, True):
-            for l in o["lines"]:
-                path = ()
-                for m in l["moves"]:
-                    if not final:
-                        book.setdefault(path, set()).add(m["uci"])
-                    elif "legal" in m and len(book[path]) > 1:
-                        m["alt"] = sorted(book[path] - {m["uci"]})
-                    path += (m["uci"],)
+    rate(numbers)
+    version = hashlib.sha1(json.dumps(openings, ensure_ascii=False).encode()).hexdigest()[:12]
     with open(OUT, "w", encoding="utf-8") as f:
-        json.dump({"format": 1, "openings": openings, "lines": extra}, f, ensure_ascii=False, separators=(",", ":"))
-    total = sum(len(o["lines"]) for o in openings) + sum(len(v) for v in extra.values())
-    print(f"OK: нових дебютів {len(openings)}, варіантів {total}, комбінацій {len(numbers)}")
+        json.dump({"format": 1, "version": version, "openings": openings}, f, ensure_ascii=False, separators=(",", ":"))
+    open(VERSION, "w").write(version + "\n")
+    print(f"OK: дебютів {len(openings)}, варіантів {sum(len(o['lines']) for o in openings)}, комбінацій {len(numbers)}")
+    if doubts:
+        print(f"Зауважень до старих уроків: {len(doubts)}, показати: python3 tools/lessons.py --all")
 
 
 if __name__ == "__main__":

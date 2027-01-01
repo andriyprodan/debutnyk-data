@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Радить, який варіант додати наступним: часті ходи суперників, на які в уроках немає відповіді.
 
-    python3 tools/gaps.py ../debutnyk/assets/courses.json [рівень, звично 900] [скільки рядків]
+    python3 tools/gaps.py [рівень, звично 900] [скільки рядків]
 
 Рівень — рапід Chess.com. «1 з 40» означає: стільки партій дійде до цієї позиції, якщо грати за уроками.
 """
@@ -14,21 +14,10 @@ import numpy as np
 
 from tree import Tree
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+COURSES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../courses.json")
 # Рідша відповідь суперника чи надто далекий хід окремого варіанта не варті.
 SHARE, PLIES = .03, 14
 CENTERS = np.array([500, 700, 900, 1100, 1300, 1500, 1700, 1900])
-
-
-def courses(app):
-    """Усі дебюти: ті, що в застосунку, і додані тут."""
-    out = {o["id"]: {**o, "lines": list(o["lines"])} for o in json.load(open(app, encoding="utf-8"))["openings"]}
-    own = json.load(open(os.path.join(ROOT, "lessons.json"), encoding="utf-8"))
-    for o in own["openings"]:
-        out[o["id"]] = o
-    for i, lines in own.get("lines", {}).items():
-        out[i]["lines"] += lines
-    return out
 
 
 def weights(level):
@@ -37,12 +26,13 @@ def weights(level):
 
 
 def main():
-    app, level, top = sys.argv[1], int((sys.argv + [900, 900])[2] if len(sys.argv) > 2 else 900), \
-        int(sys.argv[3]) if len(sys.argv) > 3 else 15
+    level = int(sys.argv[1]) if len(sys.argv) > 1 else 900
+    top = int(sys.argv[2]) if len(sys.argv) > 2 else 15
+    openings = json.load(open(COURSES, encoding="utf-8"))["openings"]
     tree, w, found = Tree(), weights(level), {}
     for side in "wb":
         book = {}
-        for o in courses(app).values():
+        for o in openings:
             if o["side"] != side:
                 continue
             for line in o["lines"]:

@@ -6,7 +6,7 @@
 - `analyses/<id>.json` — розбір однієї партії (збирає `tools/build.py`, руками не правити).
 - `notes/<id>.txt` — пояснення, з яких складається розбір.
 - `ai/<id>.json` — пояснення, які заплановане завдання Claude пише до розбору з телефона (правила в `ai/README.md`).
-- `lessons/` — уроки, які додаються щодня (правила в `lessons/README.md`). З них складається `lessons.json`: `openings` — нові дебюти, `lines` — ще варіанти до дебютів застосунку.
+- `lessons/` — усі дебюти застосунку (правила в `lessons/README.md`). З них складаються `courses.json` і `courses.version`. `lessons.json` лишився для версії застосунку 1.6.0 і більше не змінюється.
 - `base/` — статистика дебютів і дебютні задачі з відкритої бази [Lichess](https://database.lichess.org) (CC0), без ніків. Її рахує `tools/stats` у GitHub Actions, запуск лише вручну.
 - `tools/rating/` — рейтинг комбінацій: модель, навчена на задачах із `base/puzzles.tsv.gz`. Які ходи вибирають люди різного рівня, підказують нейромережі [Maia](https://github.com/CSSLab/maia-chess); `tools/setup.sh lessons` їх лише завантажує.
 
