@@ -26,7 +26,9 @@ NUMBER = re.compile(r"^№(\d+) +")
 DATE = re.compile(r"^(20\d\d-\d\d-\d\d|-)$")
 # Шанси на перемогу від 0 до 1. Скільки може втратити твій хід і скільки має втратити помилка суперника.
 # Наприкінці комбінації досить виграного пішака або значної переваги.
-OWN_LOSS, SLIP_LOSS, WON, PAWN_UP = .07, .045, .66, .56
+OWN_LOSS, SLIP_LOSS, WON, PAWN_UP = .07, .038, .66, .55
+# У програній позиції помилкою є будь-який хід, після якого втрачається ще більше.
+LOST = .15
 VALUE = {1: 1, 2: 3, 3: 3, 4: 5, 5: 9, 6: 0}
 NODES = 600000
 NOTE_LENGTH, COMBO_LENGTH = 260, 320
@@ -173,42 +175,56 @@ def material(b, side):
 
 
 def combo(board, spec, where, early, numbers):
-    """Комбінація проти помилки суперника: «№1001 Nge7 Bxf7+ … | пояснення»."""
+    """Комбінація проти помилки суперника: «№1001 підхід / помилка кара … | пояснення».
+
+    Підхід — звичайні ходи обох сторін, які ведуть від уроку до помилки; часто його немає.
+    """
     number = NUMBER.match(spec)
     sans, _, text = spec[number.end():].partition("|")
     where = f"{where}, №{number[1]}"
-    b, moves, names, label, also = board.copy(stack=False), [], [], [], []
     strict = doubts if int(number[1]) <= OLD else errors
-    for san in sans.split():
+    lead, slash, rest = sans.partition("/")
+    lead, rest = (lead.split(), rest.split()) if slash else ([], lead.split())
+    skip = len(lead)
+    if skip % 2:
+        errors.append(f"{where}: підхід має закінчуватися твоїм ходом")
+        return None
+    b, moves, names, label, also, start = board.copy(stack=False), [], [], [], [], None
+    for i, san in enumerate(lead + rest):
         try:
             m = b.parse_san(san)
         except ValueError:
             errors.append(f"{where}: «{sans.strip()}» ламається на {san}")
             return None
         lost = judge.loss(b, m.uci())
-        if not moves:
-            if lost < SLIP_LOSS:
+        if i == skip:
+            start = b.copy(stack=False)
+            if lost < SLIP_LOSS and max(judge.chances(b).values()) > LOST:
                 strict.append(f"{where}: {san} не помилка, втрачає лише {lost:.2f}")
-        elif len(moves) % 2:
+        elif i % 2:
             row = judge.chances(b)
             if lost > OWN_LOSS:
                 best = max(row, key=row.get)
                 strict.append(f"{where}: {san} слабший за {b.san(chess.Move.from_uci(best))} на {lost:.2f}")
             also.append(sorted({u[:4] for u, c in row.items()
                                 if u[:4] != m.uci()[:4] and c >= min(row[m.uci()] - .05, .85)}))
-        elif lost > .3:
-            (warnings if int(number[1]) > OLD else doubts).append(f"{where}: відповідь {san} дуже слабка (−{lost:.2f}), гравець може чекати іншої")
+        elif i < skip and lost >= .055:
+            strict.append(f"{where}: помилка вже {san} (−{lost:.2f}), почни комбінацію з нього")
+        elif i > skip and lost > .3:
+            (warnings if int(number[1]) > OLD else doubts).append(
+                f"{where}: відповідь {san} дуже слабка (−{lost:.2f}), гравець може чекати іншої")
         if b.turn or not moves:
             label.append(f"{b.fullmove_number}{'.' if b.turn else '…'}")
         names.append(b.san(m).replace("#", " мат"))
-        label.append(names[-1])
+        label.append(names[-1] + ("?" if i == skip else ""))
         moves.append(m.uci())
         b.push(m)
-    if len(moves) % 2 or not moves:
+    if not rest or len(rest) % 2:
         errors.append(f"{where}: комбінація має закінчуватися твоїм ходом")
-    elif not b.is_checkmate():
+        return None
+    if not b.is_checkmate():
         chance = 1 - max(judge.chances(b).values(), default=.5)
-        gain = material(b, not board.turn) - material(board, not board.turn)
+        gain = material(b, not start.turn) - material(start, not start.turn)
         if chance < (PAWN_UP if gain >= 1 else WON):
             strict.append(f"{where}: наприкінці перевага замала, шанси {chance:.2f}")
     if "мат" in re.findall(r"\w+", text.lower()) and not b.is_checkmate() and "#" not in text:
@@ -218,11 +234,14 @@ def combo(board, spec, where, early, numbers):
     if not text.strip():
         errors.append(f"{where}: немає пояснення")
     out = {"t": " ".join(label), "l": moves, "m": names, "n": int(number[1])}
+    if skip:
+        out["k"] = skip
     if any(also):
         out["x"] = also
     if early:
         out["b"] = 1
-    numbers[int(number[1])] = (board.fen(), moves, also, out)
+    # Складність рахуємо від самої помилки: підхід гравець лише дивиться.
+    numbers[int(number[1])] = (start.fen(), moves[skip:], also[skip // 2:], out)
     return [text.strip() + " ", out]
 
 
