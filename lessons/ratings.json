@@ -9,7 +9,7 @@
 "8": {"elo": 1640, "puzzle": 2002, "line": "b8c6 e5c4 a5b4 a2a3 g6c2 d1c2"},
 "9": {"elo": 850, "puzzle": 1548, "line": "f8c5 c3d5 a5d8 d5f6 d8f6 d4c5"},
 "10": {"elo": 1440, "puzzle": 1886, "line": "f5c2 d4d5 c6d5 c3d5 a5d8 c4b5"},
-"12": {"elo": 1750, "puzzle": 2081, "line": "c8g4 g1g3 h3h5 h2h3 g4h3 f3e5"},
+"12": {"elo": 1700, "puzzle": 2042, "line": "c8g4 g1g3 h3h5 h2h3 g4f3 e2f3 h5f5 f3b7"},
 "13": {"elo": 190, "puzzle": 1154, "line": "e5a5 e2g4"},
 "14": {"elo": 840, "puzzle": 1545, "line": "b8c6 d4d5 e6f6 d5c6 a8d8 c6b7"},
 "15": {"elo": 1290, "puzzle": 1795, "line": "c6e5 e2d4 f5g6 d1e2 g6f6 d4b5 e8c8 b5a7"},
