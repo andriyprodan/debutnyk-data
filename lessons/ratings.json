@@ -131,5 +131,10 @@
 "1011": {"elo": 1470, "puzzle": 1904, "line": "f6h5 f4c7 f5d7 e2g3 d7c7 d1h5"},
 "1012": {"elo": 1340, "puzzle": 1826, "line": "d7d6 d2b4 c6b4 d1a4 b4c6 d4d5 e8g8 d5c6"},
 "1013": {"elo": 990, "puzzle": 1629, "line": "f6e4 g5e7 d8e7 c3d5"},
-"1014": {"elo": 100, "puzzle": 1071, "line": "d1d4 b4c2 e1d1 c2d4"}
+"1014": {"elo": 100, "puzzle": 1071, "line": "d1d4 b4c2 e1d1 c2d4"},
+"1015": {"elo": 780, "puzzle": 1510, "line": "e7e6 d1h5 g7g6 d3g6 h7g6 h5h8"},
+"1016": {"elo": 920, "puzzle": 1590, "line": "d8d7 f3e5 d7d6 e5c6 d6e6 c6e5"},
+"1017": {"elo": 650, "puzzle": 1441, "line": "a8b8 b5c6 b7c6 e5c6 d8c8 c6b8"},
+"1018": {"elo": 190, "puzzle": 1151, "line": "d6f4 c6d8 e8d8 e3f4"},
+"1019": {"elo": 540, "puzzle": 1379, "line": "e6e5 d4e5 d6e5 c3d5"}
 }
